@@ -2107,3 +2107,32 @@ msgstr "מדובב"
 msgctxt "#32646"
 msgid "Hebrew audio, probably"
 msgstr "סביר שהפסקול בעברית"
+
+msgctxt "#32647"
+msgid "Download"
+msgstr "הורדה"
+
+msgctxt "#32648"
+msgid "This episode   %dx%02d"
+msgstr "הפרק הזה   %dx%02d"
+
+msgctxt "#32649"
+msgid "This season   %d episodes"
+msgstr "העונה הזו   %d פרקים"
+
+msgctxt "#32650"
+msgid "The whole series   %d episodes"
+msgstr "כל הסדרה   %d פרקים"
+
+msgctxt "#32651"
+msgid "Resume   %s"
+msgstr "המשך מ-%s"
+
+msgctxt "#32652"
+msgid "Open the series"
+msgstr "פתיחת הסדרה"
+
+msgctxt "#32653"
+msgid "Downloads"
+msgstr "הורדות"
+

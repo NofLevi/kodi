@@ -106,7 +106,7 @@ def one(meta, source):
     return key
 
 
-def season(tmdb_id, season_number, episodes, show):
+def season(tmdb_id, season_number, episodes, show, announce=True):
     """Queue every episode of one season, sources to be found later.
 
     `episodes` are TMDB episode items and `show` is the series item, both
@@ -141,10 +141,14 @@ def season(tmdb_id, season_number, episodes, show):
                 "item": item,
                 "size": 0}):
             queued += 1
+    # **One notification for one press.** Queueing a whole series calls this
+    # once a season, and six toasts saying how many episodes went in is not
+    # six pieces of news - the caller says it once at the end instead.
     if queued:
-        kodi.notify(kodi.localize(32644, queued))
+        if announce:
+            kodi.notify(kodi.localize(32644, queued))
         wake()
-    else:
+    elif announce:
         kodi.notify(kodi.localize(32640))
     return queued
 

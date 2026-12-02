@@ -320,10 +320,19 @@ def test_the_rail_is_tall_enough_for_every_entry():
         return int(found.text) if found is not None and found.text else default
 
     buttons = [c for c in rail.findall("control") if c.get("type") == "button"]
-    expected = len(catalog.SECTIONS) + 1        # the sections, plus settings
+    # The sections, settings, and the Downloads shortcut - which is not a
+    # section because it is empty until there is a download, and so labels
+    # itself into existence instead of sitting on the rail as a dead tab.
+    expected = len(catalog.SECTIONS) + 2
     assert len(buttons) == expected, (
-        "the rail has %d buttons but there are %d sections plus settings"
-        % (len(buttons), len(catalog.SECTIONS)))
+        "the rail has %d buttons but there are %d sections, settings and "
+        "the downloads shortcut" % (len(buttons), len(catalog.SECTIONS)))
+    shortcut = [c for c in buttons
+                if c.get("id") == str(home_window.BUTTON_RAIL_DOWNLOADS)]
+    assert shortcut, "the downloads shortcut has no button"
+    # Without this it is an empty box on every box that has downloaded
+    # nothing, which is every fresh install.
+    assert shortcut[0].find("visible") is not None,         "the downloads shortcut must hide itself when it has no label"
 
     gap = value(rail, "itemgap")
     needed = sum(value(b, "height") for b in buttons) + gap * len(buttons)

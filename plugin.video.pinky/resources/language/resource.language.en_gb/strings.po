@@ -2147,3 +2147,32 @@ msgstr ""
 msgctxt "#32646"
 msgid "Hebrew audio, probably"
 msgstr ""
+
+msgctxt "#32647"
+msgid "Download"
+msgstr ""
+
+msgctxt "#32648"
+msgid "This episode   %dx%02d"
+msgstr ""
+
+msgctxt "#32649"
+msgid "This season   %d episodes"
+msgstr ""
+
+msgctxt "#32650"
+msgid "The whole series   %d episodes"
+msgstr ""
+
+msgctxt "#32651"
+msgid "Resume   %s"
+msgstr ""
+
+msgctxt "#32652"
+msgid "Open the series"
+msgstr ""
+
+msgctxt "#32653"
+msgid "Downloads"
+msgstr ""
+
