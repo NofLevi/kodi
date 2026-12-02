@@ -23,6 +23,36 @@ def _stream_id(url):
     return hashlib.sha256(url.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _vod_snapshot(meta):
+    """Enough of an Israeli programme to draw it again, or None.
+
+    Every other row in the add-on rebuilds its items from TMDB. A broadcaster
+    programme cannot be rebuilt that way - the catalogue carries no id and
+    TMDB has never heard of most of it - so Continue Watching needs what the
+    screen was showing kept alongside the place, the same way a download
+    keeps its own snapshot.
+
+    Read from Kodi rather than from the meta, because the route that resolved
+    the stream was handed a module and a reference and nothing else, while
+    Kodi is at that moment displaying the name and the artwork off the very
+    list item the viewer pressed.
+    """
+    if (meta or {}).get("type") != "vod":
+        return None
+    vod = meta.get("vod") or {}
+    title = (xbmc.getInfoLabel("VideoPlayer.Title") or "").strip()
+    return {
+        "type": "vod",
+        "title": title or vod.get("module") or "",
+        "art": {"poster": xbmc.getInfoLabel("VideoPlayer.Art(thumb)") or "",
+                "thumb": xbmc.getInfoLabel("VideoPlayer.Art(thumb)") or ""},
+        "ids": {"vod": vod.get("ref") or ""},
+        "extra": {"module": vod.get("module") or "",
+                  "ref": vod.get("ref") or "",
+                  "mode": vod.get("mode") or ""},
+    }
+
+
 def set_now_playing(meta):
     """Publish an opaque, short-lived handoff for the service process."""
     try:
@@ -444,7 +474,7 @@ class PinkyPlayer(xbmc.Player):
         The same thresholds Trakt uses: under 1% was a false start and saves
         nothing, 95% or more is the credits and counts as finished.
         """
-        if not meta or meta.get("type") not in ("movie", "episode"):
+        if not meta or meta.get("type") not in ("movie", "episode", "vod"):
             return
         from . import bookmarks, watched
         from .meta import trakt_state
@@ -467,7 +497,8 @@ class PinkyPlayer(xbmc.Player):
                                self.total_time,
                                release=(source.get("file_name")
                                         or source.get("release") or ""),
-                               route=source.get("subs_mode") or "")
+                               route=source.get("subs_mode") or "",
+                               item=_vod_snapshot(meta))
         except Exception:
             kodi.log_exception("could not keep the resume point")
 

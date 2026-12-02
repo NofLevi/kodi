@@ -1045,6 +1045,16 @@ def _continue_from_bookmarks():
     found = []
     for key in sorted(entries, key=lambda k: entries[k].get("at", 0),
                       reverse=True)[:ROW_LIMIT]:
+        # **An Israeli programme brings its own row.** It has no TMDB id to
+        # look anything up with - none of the 2,810 catalogue entries does -
+        # so what the screen was showing when it stopped was kept beside the
+        # place, and that is what gets drawn. Without this רמזור and נבסו
+        # could be watched halfway through and never appear here, because
+        # every key that was not a TMDB one was skipped on the next line.
+        stored = entries[key].get("item")
+        if stored and stored.get("type") == "vod":
+            found.append(_vod_continue_item(stored, entries[key]))
+            continue
         parts = key.split(":")
         if len(parts) < 3 or parts[1] != "tmdb":
             continue
@@ -1068,6 +1078,32 @@ def _continue_from_bookmarks():
 
     trakt_state.annotate(found)
     return found
+
+
+def _vod_continue_item(stored, entry):
+    """One half-watched Israeli programme, from what was kept about it.
+
+    Pressing it goes back to the broadcaster for the same reference, which
+    needs no debrid service, no torrent and no picker - so there is nothing
+    to ask the viewer and nothing to choose. Kodi seeks to the resume point
+    the same way it does for anything else.
+    """
+    from . import router
+
+    extra = dict(stored.get("extra") or {})
+    extra["url"] = router.url_for("play_vod", module=extra.get("module", ""),
+                                  ref=extra.get("ref", ""),
+                                  mode=extra.get("mode", ""))
+    extra["resume"] = {"release": "", "route": "",
+                       "position": entry.get("position") or 0}
+    item = items.new_item(
+        "vod",
+        ids=dict(stored.get("ids") or {}),
+        title=stored.get("title") or "",
+        art=dict(stored.get("art") or {}),
+        extra=extra,
+    )
+    return item
 
 
 def _bookmarked_item(parts):

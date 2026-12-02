@@ -415,3 +415,123 @@ def test_a_live_channel_is_still_playable(settings_module):
     url, is_folder = listing.target_url(channel)
     assert "action=play_channel" in url
     assert is_folder is False, "a channel is a stream, not a folder"
+
+
+# --------------------------------------------------------------------------
+# a half-watched Israeli programme
+# --------------------------------------------------------------------------
+
+VOD_REF = "https://www.mako.co.il/mako-vod-keshet/Ramzor/VOD-abc.htm"
+VOD_SNAPSHOT = {
+    "type": "vod",
+    "title": u"רמזור - פרק 3",
+    "art": {"poster": "http://img/ramzor.jpg", "thumb": "http://img/r.jpg"},
+    "ids": {"vod": VOD_REF},
+    "extra": {"module": "keshet", "ref": VOD_REF, "mode": "2"},
+}
+
+
+def test_a_broadcaster_programme_is_keyed_on_its_own_address():
+    """It has no id of any kind - not one of the 2,810 catalogue entries
+    carries a TMDB or IMDb one - so the address is the identity.
+
+    Kept whole rather than split on colons, because it is a URL and full of
+    them.
+    """
+    from pinky.meta import trakt_state
+
+    key = trakt_state.state_key("vod", {"vod": VOD_REF})
+    assert key == "vod:" + VOD_REF
+
+
+def test_it_reaches_continue_watching(settings_module):
+    """רמזור and נבסו could be watched halfway and never appear there.
+
+    Every key that was not a TMDB one was skipped, because every other row
+    rebuilds its items from TMDB - and a broadcaster programme cannot be
+    rebuilt that way, so what the screen was showing is kept beside the
+    place and that is what gets drawn.
+    """
+    from pinky import bookmarks, catalog
+    from pinky.meta import trakt_state
+
+    key = trakt_state.state_key("vod", {"vod": VOD_REF})
+    bookmarks.save(key, 420.0, 1500.0, item=VOD_SNAPSHOT)
+
+    rows = catalog._continue_from_bookmarks()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["type"] == "vod"
+    assert row["title"] == u"רמזור - פרק 3"
+    assert "action=play_vod" in (row.get("extra") or {}).get("url", "")
+    assert "module=keshet" in (row.get("extra") or {}).get("url", "")
+
+
+def test_pressing_it_resumes_where_it_stopped(settings_module):
+    """Drawing it in Continue Watching and then starting from the beginning
+    is the row saying it knows where you got to and then not using it."""
+    from pinky import bookmarks
+    from pinky.meta import trakt_state
+
+    key = trakt_state.state_key("vod", {"vod": VOD_REF})
+    bookmarks.save(key, 420.0, 1500.0, item=VOD_SNAPSHOT)
+
+    item = {"type": "vod", "ids": {"vod": VOD_REF}}
+    trakt_state.annotate([item])
+    assert item["resume"] == {"position": 420.0, "total": 1500.0}
+
+
+def test_it_is_played_rather_than_asked_about(settings_module):
+    """There is nothing to choose: going back to the broadcaster for the same
+    reference needs no debrid service, no torrent and no picker."""
+    from pinky import bookmarks, catalog
+    from pinky.meta import trakt_state
+    from pinky.ui import home_window, listing
+
+    key = trakt_state.state_key("vod", {"vod": VOD_REF})
+    bookmarks.save(key, 420.0, 1500.0, item=VOD_SNAPSHOT)
+    row = catalog._continue_from_bookmarks()[0]
+
+    window = object.__new__(home_window.HomeWindow)
+    window.section = "movies"
+    assert window._offer_resume(row) is False       # no question to ask
+    url, is_folder = listing.target_url(row)
+    assert "action=play_vod" in url and not is_folder
+
+
+def test_the_handoff_names_the_url_kodi_will_really_open(monkeypatch):
+    """`play._broadcaster_stream` announces the plugin URL, and the player
+    compares a hash of it against the file Kodi actually opened.
+
+    Those could never be the same string, so the meta was discarded on every
+    Israeli programme - which is why nothing was kept about where one was
+    stopped, and why the `broadcaster` mark that tells the subtitle search to
+    stay out never arrived either.
+    """
+    from pinky import player
+    from pinky.ui import handlers
+
+    player.clear_now_playing()
+    handlers._announce_vod("keshet", VOD_REF, "https://cdn/real/stream.m3u8")
+    pending = player.now_playing()
+    assert pending["_stream_id"] == player._stream_id(
+        "https://cdn/real/stream.m3u8")
+    assert pending["broadcaster"] is True
+    assert pending["vod"]["ref"] == VOD_REF
+
+
+def test_a_programme_found_by_searching_keeps_its_episode_identity(monkeypatch):
+    """Reached through a search it has TMDB ids, a season and an episode, so
+    it joins Continue Watching as the episode it is rather than as a VOD."""
+    from pinky import player
+    from pinky.ui import handlers
+
+    player.set_now_playing({"type": "episode", "broadcaster": True,
+                            "ids": {"tmdb": 1234}, "season": 1, "episode": 3,
+                            "stream_url": "plugin://x/?action=play_vod"})
+    handlers._announce_vod("keshet", VOD_REF, "https://cdn/real/stream.m3u8")
+    pending = player.now_playing()
+    assert pending["type"] == "episode"
+    assert pending["ids"]["tmdb"] == 1234
+    assert pending["_stream_id"] == player._stream_id(
+        "https://cdn/real/stream.m3u8")

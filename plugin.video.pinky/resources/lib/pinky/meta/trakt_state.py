@@ -35,6 +35,13 @@ def store(watched=None, playback=None):
 
 
 def state_key(item_type, ids, season=None, episode=None):
+    # An Israeli programme pressed in the VOD screens has no id of any kind -
+    # not one of the 2,810 catalogue entries carries a TMDB or IMDb one - so
+    # its own address is the identity, and Trakt is never asked about it.
+    # Kept whole rather than split on colons, because it is a URL and full of
+    # them; nothing parses this key, it is only ever compared.
+    if item_type == "vod":
+        return "vod:%s" % ((ids or {}).get("vod") or "")
     tmdb_id = (ids or {}).get("tmdb")
     imdb_id = (ids or {}).get("imdb")
     base = "%s:tmdb:%s" % (item_type, tmdb_id) if tmdb_id else "%s:imdb:%s" % (item_type, imdb_id)
@@ -69,6 +76,14 @@ def annotate(entries):
                             item.get("season"), item.get("episode"))
         elif item_type in ("movie", "show"):
             key = state_key(item_type, item.get("ids"))
+        elif item_type == "vod" and (item.get("ids") or {}).get("vod"):
+            # An Israeli programme, keyed on its own address. Trakt has no
+            # opinion about it and never will, so only the local half can
+            # answer - but it is the half that matters, because without this
+            # a half-watched programme drew in Continue Watching and then
+            # started from the beginning, which is the row saying it knows
+            # where you got to and then not using it.
+            key = state_key("vod", item.get("ids"))
         else:
             continue
         if watched.get(key):

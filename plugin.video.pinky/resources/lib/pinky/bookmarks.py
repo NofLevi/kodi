@@ -40,7 +40,7 @@ def all_entries():
         return dict(_read())
 
 
-def save(key, position, total, release="", route=""):
+def save(key, position, total, release="", route="", item=None):
     """Remember `position` seconds into something `total` seconds long.
 
     **And what it was playing from.** A resume point that is only a number of
@@ -66,6 +66,13 @@ def save(key, position, total, release="", route=""):
             data[key]["release"] = release[:200]
         if route:
             data[key]["route"] = route
+        # An Israeli programme cannot be rebuilt from TMDB - the catalogue
+        # carries no id and TMDB has never heard of most of it - so what the
+        # screen was showing is kept here beside the place. Only for those:
+        # everything else is looked up, and storing a copy of it would be a
+        # second source of truth for a poster that can change.
+        if item:
+            data[key]["item"] = item
         if len(data) > LIMIT:
             oldest = sorted(data, key=lambda k: data[k].get("at", 0))
             for stale in oldest[:len(data) - LIMIT]:

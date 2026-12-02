@@ -723,14 +723,60 @@ def play_channel(params):
 def play_vod(params):
     from ..vod import extractors
     handle = _handle()
-    url, adaptive = extractors.stream(params.get("module", ""),
-                                      params.get("ref", ""),
-                                      params.get("mode", ""))
+    module = params.get("module", "")
+    ref = params.get("ref", "")
+    url, adaptive = extractors.stream(module, ref, params.get("mode", ""))
     if not url:
         kodi.notify(kodi.localize(32362))
         listing.resolve_failed(handle)
         return
+    _announce_vod(module, ref, url)
     listing.resolve_stream(handle, url, adaptive=adaptive)
+
+
+def _announce_vod(module, ref, url):
+    """Tell the service what is playing, with the URL Kodi will really open.
+
+    **The hand-off was published against the plugin URL and never matched.**
+    `play._broadcaster_stream` announces `plugin://...action=play_vod...`,
+    the player compares a hash of that against the file Kodi actually opened
+    - the broadcaster's manifest, resolved here - and they could never be the
+    same string, so the meta was discarded on every Israeli programme. Two
+    things followed from that and both were reported as missing features:
+    nothing was ever kept about where a programme was stopped, so רמזור and
+    נבסו never reached Continue Watching; and the `broadcaster` mark that
+    tells the subtitle search to stay out never arrived either, so it ran the
+    whole search and offered to translate Hebrew into Hebrew - which is the
+    thing the comment at that call site says it exists to prevent.
+
+    This is the one place that knows the real URL, so it is the place that
+    announces it. A programme reached through a search keeps the metadata
+    that search built - TMDB ids, the season and the episode - so it joins
+    Continue Watching as the episode it is. One pressed in the VOD screens
+    has none of that and is announced as a `vod`, keyed on the broadcaster
+    and the reference, which is the only identity it has.
+    """
+    import time
+
+    from .. import player as _player
+
+    pending = _player.now_playing() or {}
+    recent = (time.time() - float(pending.get("_handoff_time") or 0)
+              <= VOD_HANDOFF_SECONDS)
+    meta = dict(pending) if (pending.get("broadcaster") and recent) else {
+        "type": "vod", "ids": {"vod": ref}}
+    for stale in ("_stream_id", "_handoff_time"):
+        meta.pop(stale, None)
+    meta["broadcaster"] = True
+    meta["vod"] = {"module": module, "ref": ref, "mode": ""}
+    meta["stream_url"] = url
+    _player.set_now_playing(meta)
+
+
+# How recently `play.py` must have announced a broadcaster stream for this to
+# be the same press. Resolving one is a page fetch and sometimes two, so it is
+# generous; anything older is a different programme and this starts afresh.
+VOD_HANDOFF_SECONDS = 120
 
 
 @router.route("diagnostics")
