@@ -112,11 +112,31 @@ jobs:
           # /releases/latest/download/addons.xml - a stable alias for whichever
           # release is newest. Without them here that URL is a 404 and no
           # device is ever told there is a new version.
-          gh release create "$GITHUB_REF_NAME" \
-            repo/zips/plugin.video.pinky/*.zip \
-            repo/zips/repository.pinky/*.zip \
-            repo/addons.xml repo/addons.xml.md5 \
-            --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # **Re-runnable.** On 2 December 2026 the Pages step raced GitHub's
+          # own artifact index - the upload said "successfully finalized,
+          # Artifact ID 15653629872" and deploy-pages asked for it half a
+          # second later and was told "Found 0 artifact(s)". The release
+          # itself was already cut, so the documented recovery of re-running
+          # the workflow died here instead, on a release that exists, and the
+          # site stayed a version behind with no way forward but a new tag.
+          #
+          # So the release is created if it is not there and its files are
+          # replaced if it is, which makes re-running the job the whole
+          # recovery it was always said to be.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME exists; replacing its files"
+            gh release upload "$GITHUB_REF_NAME" \
+              repo/zips/plugin.video.pinky/*.zip \
+              repo/zips/repository.pinky/*.zip \
+              repo/addons.xml repo/addons.xml.md5 \
+              --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              repo/zips/plugin.video.pinky/*.zip \
+              repo/zips/repository.pinky/*.zip \
+              repo/addons.xml repo/addons.xml.md5 \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
 
       # GitHub Pages, which is where the rest of the Kodi world already hosts.
       #
