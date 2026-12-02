@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addon id="plugin.video.pinky"
        name="Pinky"
-       version="0.0.18"
+       version="0.0.19"
        provider-name="pinky">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
@@ -37,12 +37,14 @@
             <icon>resources/media/icon.png</icon>
             <fanart>resources/media/fanart.jpg</fanart>
         </assets>
-        <news>v0.0.18
+        <news>v0.0.19
 - Israeli programmes reach Continue Watching. Stopping part way through
   רמזור or נבסו left no trace of it at all, and pressing it again started
   from the beginning. It now carries on where you left it, straight from
   the broadcaster.
 - A Hebrew programme no longer sets the subtitle search going, which used
-  to end in an offer to translate Hebrew into Hebrew.</news>
+  to end in an offer to translate Hebrew into Hebrew.
+- 0.0.18 reached the add-on's own update check but never the repository
+  site, so this is the same thing published properly.</news>
     </extension>
 </addon>
