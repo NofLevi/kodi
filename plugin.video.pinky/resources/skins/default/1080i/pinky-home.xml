@@ -37,7 +37,7 @@
         <control type="group">
             <left>300</left>
             <top>96</top>
-            <width>950</width>
+            <width>1100</width>
             <!-- The tallest thing inside ends at 214 (plot at 106 + 108), so
                  this is the content height rather than a reserved block, and
                  the rows below start at 330 whatever happens here.
@@ -57,7 +57,7 @@
             <control type="label">
                 <left>0</left>
                 <top>0</top>
-                <width>950</width>
+                <width>1100</width>
                 <height>62</height>
                 <font>font30_title</font>
                 <textcolor>white</textcolor>
@@ -68,7 +68,7 @@
             <control type="label">
                 <left>0</left>
                 <top>64</top>
-                <width>950</width>
+                <width>1100</width>
                 <height>34</height>
                 <font>font13</font>
                 <textcolor>grey</textcolor>
@@ -76,24 +76,27 @@
                 <label>$INFO[Window.Property(pinky.hero.meta)]</label>
             </control>
 
-            <!-- **A whole number of lines.** At font13 a Hebrew line is 34
-                 high, and 108 is three of them plus a fifth of a fourth -
-                 which Kodi draws and then clips through the middle of the
-                 glyphs. The old 84 did the same thing one line earlier, and
-                 a sentence sliced in half horizontally is what "the
-                 description needs more room" looked like on the screen.
+            <!-- **A whole number of lines, and the number was measured.**
+                 `font13` comes from Kodi's own skin rather than from here,
+                 so its height was guessed twice and wrong twice: 84 clipped
+                 the third line through the middle of the glyphs and 102
+                 clipped the fourth. Photographed at 1920x1080 with the box
+                 made deliberately over-tall, consecutive lines sit 37 apart.
 
-                 102 is exactly three. A fourth will not fit: the rows begin
-                 at 330 and taking a line from them to give to a synopsis is
-                 the trade this screen already decided against. What a long
-                 description gets instead is autoscroll, which costs no space
-                 at all - it waits six seconds so a glance is never chasing
-                 moving text, then walks through the rest. -->
+                 So 111 is exactly three. A fourth is 148, which ends at 350
+                 against rows that begin at 330, and taking a line from the
+                 posters to give to a synopsis is the trade this screen
+                 already decided against once. The extra text comes out of
+                 the width instead - 1100 rather than 770, which is about a
+                 third more words per line and costs nothing, because the
+                 space beside the hero is empty - and autoscroll walks
+                 through whatever still does not fit, after six seconds so a
+                 glance is never chasing moving text. -->
             <control type="textbox">
                 <left>0</left>
                 <top>106</top>
-                <width>950</width>
-                <height>102</height>
+                <width>1100</width>
+                <height>111</height>
                 <font>font13</font>
                 <textcolor>white</textcolor>
                 <shadowcolor>black</shadowcolor>
@@ -284,8 +287,11 @@
                  practice, but the row area has already been caught once by
                  sizing a grouplist to the pixel, and a grouplist that is a
                  few pixels short scrolls rather than crops. The margin costs
-                 nothing; test_addon_integrity checks the arithmetic. -->
-            <height>320</height>
+                 nothing; test_addon_integrity checks the arithmetic.
+
+                 Five entries now - Films, Series, Downloads, Live TV and
+                 Settings - which is 5x56 plus four 6px gaps, 304. -->
+            <height>340</height>
             <orientation>vertical</orientation>
             <itemgap>6</itemgap>
             <onup>9010</onup>
@@ -322,6 +328,27 @@
                 <onright>5000</onright>
             </control>
 
+            <control type="button" id="9024">
+                <width>236</width>
+                <height>56</height>
+                <font>font13</font>
+                <textcolor>white</textcolor>
+                <focusedcolor>FF141414</focusedcolor>
+                <align>left</align>
+                <textoffsetx>18</textoffsetx>
+                <label>$INFO[Window.Property(pinky.rail4.title)]</label>
+                <texturefocus border="2">special://home/addons/plugin.video.pinky/resources/media/button-focus.png</texturefocus>
+                <texturenofocus border="2">special://home/addons/plugin.video.pinky/resources/media/button.png</texturenofocus>
+                <onleft>9019</onleft>
+                <onright>5000</onright>
+                <!-- Only once there is something to show. An unlabelled
+                     button would otherwise sit in the rail as an empty box,
+                     and a tab that is empty on every fresh install is what
+                     the shipped-defaults test exists to refuse - so this is
+                     a shortcut that appears with the first download rather
+                     than a section that is dead until then. -->
+                <visible>!String.IsEmpty(Window.Property(pinky.rail4.title))</visible>
+            </control>
             <control type="button" id="9022">
                 <width>236</width>
                 <height>56</height>
