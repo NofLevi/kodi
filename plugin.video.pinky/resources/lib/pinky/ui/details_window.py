@@ -48,6 +48,11 @@ class DetailsWindow(xbmcgui.WindowXML):
         # Whether the name-to-TMDB lookup has been tried, so a title TMDB
         # does not know costs one search and not one per redraw.
         self._named_lookup = False
+        # (season, episode) to open on, when something sent the viewer here
+        # to look at one in particular - Continue Watching offering the
+        # series an episode belongs to. Landing at the top of season one
+        # after that is the add-on losing their place a second time.
+        self.land_on = None
 
     def onInit(self):
         if self.ready:
@@ -55,6 +60,8 @@ class DetailsWindow(xbmcgui.WindowXML):
         self.ready = True
         self._paint()
         if self.item.get("type") == "show":
+            if self.land_on and self._land():
+                return
             self._load_seasons()
         self.setFocusId(BUTTON_PLAY)
 
@@ -155,6 +162,28 @@ class DetailsWindow(xbmcgui.WindowXML):
                                       int(entry.get("episode") or 0))
         self.setProperty("pinky.detail.playlabel", label)
         self.setProperty("pinky.detail.altlabel", self._alt_label())
+        self._describe_what_is_highlighted(entry)
+
+    def _describe_what_is_highlighted(self, entry):
+        """Show the highlighted episode's own synopsis, not the show's.
+
+        The window painted the series description once and never changed it,
+        so moving down a season of twelve episodes left the same paragraph
+        about the show on screen for every one of them - and the one thing
+        somebody is scrolling an episode list to find out is what *this*
+        episode is about. An episode TMDB has no overview for keeps the
+        show's rather than blanking the panel, because a blank panel reads as
+        a window that has broken rather than as a gap in somebody's database.
+        """
+        plot = (self.item.get("plot") or "").strip()
+        meta = _meta_line(self.item)
+        if entry is not None:
+            own = (entry.get("plot") or "").strip()
+            if own:
+                plot = own
+                meta = _row_subtitle(entry) or meta
+        self.setProperty("pinky.detail.plot", plot)
+        self.setProperty("pinky.detail.meta", meta)
 
     def _alt_label(self):
         """What the second button offers here, or "" to leave it off screen.
@@ -233,6 +262,37 @@ class DetailsWindow(xbmcgui.WindowXML):
                  % (title, found))
         ids["tmdb"] = found
         return found
+
+    def _land(self):
+        """Open inside the wanted season with the cursor on that episode.
+
+        True when it worked. A season or an episode the show does not have -
+        a number from a bookmark written before a show was re-cut, or a
+        special - falls back to the plain season list rather than to an empty
+        one, because a window that opens on nothing reads as broken.
+        """
+        season, episode = self.land_on
+        self.land_on = None
+        try:
+            self._load_episodes(season)
+        except Exception:
+            kodi.log_exception("could not open season %d" % season)
+            return False
+        if not self.entries:
+            return False
+        if episode:
+            for position, entry in enumerate(self.entries):
+                if int(entry.get("episode") or 0) == episode:
+                    try:
+                        control = self.getControl(LIST_CONTENT)
+                        control.selectItem(position)
+                        self.setFocusId(LIST_CONTENT)
+                    except Exception:
+                        kodi.log_exception("could not put the cursor on "
+                                           "%dx%02d" % (season, episode))
+                    self._update_action_label()
+                    break
+        return True
 
     def _load_seasons(self):
         from ..meta import tmdb
@@ -451,24 +511,91 @@ class DetailsWindow(xbmcgui.WindowXML):
         season cannot - fourteen pickers is not a feature - so the service
         takes the best cached source for each, one at a time.
         """
-        entry = self._selected_episode()
-        if entry is not None:
-            self._queue_one("episode", season=entry.get("season"),
-                            episode=entry.get("episode"))
-            return
-
-        season = self._selected_season()
-        if season is not None:
-            count = (season.get("extra") or {}).get("episode_count") or 0
-            if not kodi.yes_no(kodi.localize(32635, int(count))):
-                return
-            kodi.run_builtin("RunPlugin(%s)" % router.url_for(
-                "offline_season", tmdb=self._tmdb_id(),
-                season=season.get("season")))
-            return
-
         if self.item.get("type") == "movie":
             self._queue_one("movie")
+            return
+
+        # **The cursor is where it starts, not where it ends.** The button
+        # used to act on the highlighted thing and nothing else, so keeping a
+        # whole show meant walking into every season in turn and pressing it
+        # there - six trips through one screen for a six-season programme -
+        # and keeping one episode was only possible from inside its season.
+        # What the cursor is on becomes the first and default choice; the
+        # wider ones are offered beside it rather than reached by navigating.
+        choices, actions = [], []
+        entry = self._selected_episode()
+        if entry is not None:
+            choices.append(kodi.localize(32648, int(entry.get("season") or 0),
+                                         int(entry.get("episode") or 0)))
+            actions.append(("episode", entry.get("season"),
+                            entry.get("episode")))
+
+        season = entry if entry is not None else self._selected_season()
+        number = (season or {}).get("season")
+        count = self._episode_count(number)
+        if number:
+            choices.append(kodi.localize(32649, count))
+            actions.append(("season", number, None))
+
+        total = self._series_episode_count()
+        if total:
+            choices.append(kodi.localize(32650, total))
+            actions.append(("series", None, None))
+
+        if not actions:
+            return
+        picked = 0 if len(actions) == 1 else kodi.select(choices,
+                                                         kodi.localize(32647))
+        if picked < 0:
+            return
+        kind, season_number, episode_number = actions[picked]
+        if kind == "episode":
+            self._queue_one("episode", season=season_number,
+                            episode=episode_number)
+            return
+        route = "offline_season" if kind == "season" else "offline_series"
+        self._cleanup()
+        self.close()
+        kodi.run_builtin("RunPlugin(%s)" % router.url_for(
+            route, tmdb=self._tmdb_id(),
+            season=season_number if kind == "season" else None))
+
+    def _episode_count(self, number):
+        """How many episodes that season holds, from whichever list is up."""
+        if not number:
+            return 0
+        if self.season is not None:
+            return len([e for e in self.entries
+                        if e.get("type") == "episode"])
+        for entry in self.entries:
+            if (entry.get("type") == "season"
+                    and entry.get("season") == number):
+                return int((entry.get("extra") or {}).get("episode_count") or 0)
+        return 0
+
+    def _series_episode_count(self):
+        """Every episode the show has, specials excluded.
+
+        Read off the season list where it is on screen, and from TMDB when
+        the viewer is already inside a season - one cached call, and without
+        it "the whole series" could not say how much it was about to fetch,
+        which for a download is the number that matters most.
+        """
+        from ..meta import tmdb
+
+        seasons = self.entries if self.season is None else None
+        if seasons is None:
+            try:
+                seasons = tmdb.seasons(self._tmdb_id()) or []
+            except Exception:
+                kodi.log_exception("could not count the show's episodes")
+                return 0
+        total = 0
+        for entry in seasons:
+            if entry.get("type") != "season" or not entry.get("season"):
+                continue
+            total += int((entry.get("extra") or {}).get("episode_count") or 0)
+        return total
 
     def _queue_one(self, item_type, season=None, episode=None):
         """Hand one item to the picker, then to the queue.
@@ -579,8 +706,13 @@ def _row_subtitle(entry):
     return "  \u2022  ".join(bits)
 
 
-def open_details(item):
-    """Show the details for one item. Returns True if playback started."""
+def open_details(item, season=None, episode=None):
+    """Show the details for one item. Returns True if playback started.
+
+    `season` and `episode` open the window inside that season with the
+    cursor on that episode, for a caller that is sending the viewer to look
+    at one in particular.
+    """
     if not item:
         return False
 
@@ -588,6 +720,8 @@ def open_details(item):
     window = DetailsWindow("pinky-details.xml", kodi.addon_path(),
                            "default", "1080i")
     window.item = full
+    if season:
+        window.land_on = (int(season), int(episode or 0))
     try:
         kodi.clear_busy_dialogs()
         window.doModal()
