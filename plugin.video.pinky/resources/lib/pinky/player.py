@@ -458,8 +458,16 @@ class PinkyPlayer(xbmc.Player):
                 watched.mark(key)
                 bookmarks.clear(key)
             elif progress > 1 and self.total_time > 0:
+                # The release and the subtitle route travel with the place,
+                # so Continue Watching can carry on in the same file rather
+                # than searching every provider again and asking the viewer
+                # to choose a second time.
+                source = meta.get("source") or {}
                 bookmarks.save(key, self.total_time * progress / 100.0,
-                               self.total_time)
+                               self.total_time,
+                               release=(source.get("file_name")
+                                        or source.get("release") or ""),
+                               route=source.get("subs_mode") or "")
         except Exception:
             kodi.log_exception("could not keep the resume point")
 

@@ -1054,6 +1054,16 @@ def _continue_from_bookmarks():
             kodi.log_exception("could not read the half-watched %s" % key)
             continue
         if item:
+            # What it was playing from, so pressing the row carries on in the
+            # same file at the same place instead of searching every provider
+            # again and opening the picker. A bookmark written by an older
+            # version has neither, and then it behaves exactly as it did.
+            entry = entries[key]
+            extra = dict(item.get("extra") or {})
+            extra["resume"] = {"release": entry.get("release") or "",
+                               "route": entry.get("route") or "",
+                               "position": entry.get("position") or 0}
+            item["extra"] = extra
             found.append(item)
 
     trakt_state.annotate(found)

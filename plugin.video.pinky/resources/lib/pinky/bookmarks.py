@@ -40,8 +40,21 @@ def all_entries():
         return dict(_read())
 
 
-def save(key, position, total):
-    """Remember `position` seconds into something `total` seconds long."""
+def save(key, position, total, release="", route=""):
+    """Remember `position` seconds into something `total` seconds long.
+
+    **And what it was playing from.** A resume point that is only a number of
+    seconds is not resumable: pressing Continue Watching searched every
+    provider again and opened the picker, so carrying on with a film meant
+    choosing a release a second time and hoping it was the one that had been
+    playing. The release name is what `play._follow` already matches the next
+    episode against, and the subtitle route beside it is what stops a film
+    watched with a translation resuming in English.
+
+    Both are plain strings and neither is a credential - a debrid link is
+    minted per playback and never written down, which is the house rule at
+    `play.py` and is exactly why the *name* is stored instead of the link.
+    """
     if not key or not position or float(position) <= 0:
         return
     with _lock:
@@ -49,6 +62,10 @@ def save(key, position, total):
         data[key] = {"position": round(float(position), 1),
                      "total": round(float(total or 0), 1),
                      "at": int(time.time())}
+        if release:
+            data[key]["release"] = release[:200]
+        if route:
+            data[key]["route"] = route
         if len(data) > LIMIT:
             oldest = sorted(data, key=lambda k: data[k].get("at", 0))
             for stale in oldest[:len(data) - LIMIT]:

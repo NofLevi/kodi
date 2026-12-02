@@ -280,6 +280,11 @@ def play_movie(params):
         "type": "movie",
         "tmdb": params.get("tmdb"),
         "imdb": params.get("imdb"),
+        # Resuming carries these the same way the next-episode card does:
+        # the release that was playing, so the film carries on in the same
+        # file, and the subtitle route it was watched with.
+        "follow": params.get("follow") or "",
+        "route": params.get("route") or "",
     })
 
 
@@ -1074,6 +1079,46 @@ def offline_season(params):
         episodes = [e for e in episodes if _has_aired(e)]
     queueing.season(tmdb_id, season_number,
                     trakt_state.annotate(episodes), show)
+    kodi.refresh_container()
+
+
+@router.route("offline_series")
+def offline_series(params):
+    """Queue every season of a show, the way one season is queued.
+
+    The button acted on the cursor and nothing else, so the only way to keep
+    a whole show was to walk into each season in turn and press it there -
+    which for a six-season programme is six trips through the same screen.
+
+    Specials are left out. Season zero is where a broadcaster files
+    recap shows, behind-the-scenes and Christmas one-offs, and somebody
+    asking for "the whole series" is not asking for those - they would also
+    be the first thing queued, because season zero sorts first.
+    """
+    from ..meta import tmdb, trakt_state
+    from ..offline import queueing
+
+    tmdb_id = params.get("tmdb")
+    if not tmdb_id:
+        return
+    show = tmdb.show(tmdb_id) or {}
+    queued = 0
+    for season in tmdb.seasons(tmdb_id) or []:
+        number = int(season.get("season") or 0)
+        if not number:
+            continue
+        episodes = tmdb.episodes(tmdb_id, number) or []
+        if not settings.get_bool("ui.show_unaired"):
+            episodes = [e for e in episodes if _has_aired(e)]
+        if not episodes:
+            continue
+        queued += queueing.season(tmdb_id, number,
+                                  trakt_state.annotate(episodes), show,
+                                  announce=False)
+    kodi.log("queued %d episodes of %s" % (queued, show.get("title", "")),
+             kodi.LOG_INFO)
+    kodi.notify(kodi.localize(32644, queued) if queued
+                else kodi.localize(32640))
     kodi.refresh_container()
 
 

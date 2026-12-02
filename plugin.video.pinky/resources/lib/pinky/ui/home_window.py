@@ -61,6 +61,12 @@ BUTTON_EXIT = 9014
 RAIL = 9019
 SECTION_BASE = 9020
 BUTTON_RAIL_SETTINGS = SECTION_BASE + len(catalog.SECTIONS)
+# A shortcut rather than a section: Downloads is empty until there is a
+# download, and a tab that is blank on every fresh install is worse than one
+# that appears when it has something in it. Sits under Series in the rail and
+# vanishes with the last download. Numbered past Settings so the section
+# buttons keep running SECTION_BASE + index, which a test pins.
+BUTTON_RAIL_DOWNLOADS = BUTTON_RAIL_SETTINGS + 1
 
 PRELOAD_ROWS = 3          # rows filled before the window is shown
 LOOKAHEAD = 2             # rows filled ahead of the focused one
@@ -422,6 +428,106 @@ class HomeWindow(xbmcgui.WindowXML):
 
     # -- sections ----------------------------------------------------------
 
+    def _offer_resume(self, item):
+        """Carry on with something half-watched. True when it was handled.
+
+        **A resume point was a number of seconds and nothing else**, so
+        pressing Continue Watching searched every provider over again and
+        opened the picker: carrying on with a film meant choosing a release a
+        second time and hoping it was the one that had been playing. The
+        release travels with the place now (`bookmarks.save`), and
+        `play._follow` already knows how to find it again among a fresh
+        search - that is how the next-episode card stays in the same release.
+
+        A film resumes outright, because there is nothing else a press on a
+        half-watched film could reasonably mean. An episode asks, because
+        there are two reasonable meanings and they are far apart: carry on
+        where you stopped, or go and look at the series it belongs to. The
+        second lands on that same episode rather than at the top of the list,
+        so the answer to "which one was I on" is on the screen.
+        """
+        resume = (item.get("extra") or {}).get("resume") or {}
+        if not resume.get("release"):
+            return False
+        kind = item.get("type")
+        if kind == "movie":
+            self._play_resume(item, resume)
+            return True
+        if kind != "episode":
+            return False
+
+        season = int(item.get("season") or 0)
+        episode = int(item.get("episode") or 0)
+        picked = kodi.select(
+            [kodi.localize(32651, "%dx%02d" % (season, episode)),
+             kodi.localize(32652)],
+            item.get("show_title") or item.get("title") or "")
+        if picked == 0:
+            self._play_resume(item, resume)
+        elif picked == 1:
+            self._open_series_at(item)
+        return True
+
+    def _play_resume(self, item, resume):
+        """Hand Kodi the same release, and let it resume where it stopped.
+
+        The position itself is not passed: Kodi resumes from the resume point
+        on the item, which `trakt_state.annotate` has already put there and
+        which is what draws the progress bar under the poster. Passing a
+        start offset as well would be two sources of truth for one number.
+        """
+        ids = item.get("ids") or {}
+        extra = item.get("extra") or {}
+        if item.get("type") == "episode":
+            url = router.url_for("episode", tmdb=extra.get("tmdb_show"),
+                                 season=item.get("season"),
+                                 episode=item.get("episode"),
+                                 follow=resume.get("release"),
+                                 route=resume.get("route"))
+        else:
+            url = router.url_for("movie", tmdb=ids.get("tmdb"),
+                                 imdb=ids.get("imdb"),
+                                 follow=resume.get("release"),
+                                 route=resume.get("route"))
+        kodi.log("resuming %s in %s"
+                 % (item.get("title", ""), (resume.get("release") or "")[:70]))
+        kodi.play_media(url, item)
+
+    def _open_series_at(self, item):
+        """The show this episode belongs to, open on this episode.
+
+        Landing at the top of season one after asking to see the series an
+        episode belongs to is the add-on losing the viewer's place a second
+        time, which is the whole complaint this answers.
+        """
+        from ..meta import tmdb
+        from .details_window import open_details
+
+        tmdb_show = (item.get("extra") or {}).get("tmdb_show")
+        if not tmdb_show:
+            return
+        try:
+            show = tmdb.show(tmdb_show)
+        except Exception:
+            kodi.log_exception("could not open the series")
+            return
+        if not show:
+            return
+        open_details(show, season=item.get("season"),
+                     episode=item.get("episode"))
+
+    def _open_downloads(self):
+        """Everything kept on the device, as a list of its own.
+
+        A listing rather than a tab of rows: there is one row's worth of it,
+        and what somebody opening this wants is to see all of it at once and
+        to be able to remove something, which a directory does and a poster
+        rail does not.
+        """
+        self._cleanup()
+        self.close()
+        kodi.activate_window(router.url_for("row", id="downloaded"))
+
     def _label_rail(self):
         """Name the rail's entries from the catalog rather than from the XML.
 
@@ -435,6 +541,17 @@ class HomeWindow(xbmcgui.WindowXML):
                              catalog.section_title(section_id))
         self.setProperty("pinky.rail%d.title" % len(catalog.SECTIONS),
                          kodi.localize(32261))       # Settings
+        # The Downloads shortcut labels itself into existence: the skin binds
+        # the button's visibility to this property, so an empty string is how
+        # it stays off the rail until there is a download to reach.
+        downloaded = False
+        try:
+            from ..offline import library
+            downloaded = bool(library.all_entries())
+        except Exception:
+            kodi.log_exception("could not look for downloads")
+        self.setProperty("pinky.rail%d.title" % (len(catalog.SECTIONS) + 1),
+                         kodi.localize(32653) if downloaded else "")
 
     def _switch_section(self, section):
         """Swap the whole set of rows for another section's.
@@ -535,7 +652,8 @@ class HomeWindow(xbmcgui.WindowXML):
         None - which would have made up, down and right behave on that one
         entry as though focus were in the rows.
         """
-        return SECTION_BASE <= self.getFocusId() <= BUTTON_RAIL_SETTINGS
+        return (SECTION_BASE <= self.getFocusId() <= BUTTON_RAIL_SETTINGS
+                or self.getFocusId() == BUTTON_RAIL_DOWNLOADS)
 
     def onClick(self, control_id):
         section = self._section_for(control_id)
@@ -544,6 +662,9 @@ class HomeWindow(xbmcgui.WindowXML):
             return
         if control_id == BUTTON_RAIL_SETTINGS:
             self._tools()
+            return
+        if control_id == BUTTON_RAIL_DOWNLOADS:
+            self._open_downloads()
             return
         if control_id == BUTTON_NOW_PLAYING:
             kodi.run_builtin("ActivateWindow(FullScreenVideo)")
@@ -874,6 +995,10 @@ class HomeWindow(xbmcgui.WindowXML):
         if not (0 <= position < len(entries)):
             return
         item = entries[position]
+
+        # Something half-watched is a different press from something new.
+        if self._offer_resume(item):
+            return
 
         # Movies and shows get the details screen. Channels and VOD entries
         # have nothing to show there, so they act immediately.

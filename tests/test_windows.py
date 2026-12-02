@@ -5,6 +5,7 @@ WindowXML records controls and properties, which is enough to check that rows
 are filled, the hero updates, and typing produces suggestions.
 """
 import time
+import urllib.parse
 
 import pytest
 
@@ -2131,3 +2132,127 @@ def test_a_film_hero_is_unchanged():
             "rating": 8.0}
     assert home_window._hero_title(film) == u"האודיסאה"
     assert home_window._hero_meta(film).startswith("2026")
+
+
+# --------------------------------------------------------------------------
+# carrying on with something half-watched
+# --------------------------------------------------------------------------
+
+
+def test_a_resume_point_remembers_what_it_was_playing(settings_module):
+    """A number of seconds is not resumable on its own.
+
+    Pressing Continue Watching searched every provider again and opened the
+    picker, so carrying on with a film meant choosing a release a second time
+    and hoping it was the one that had been playing.
+    """
+    from pinky import bookmarks
+
+    bookmarks.save("movie:tmdb:1", 310.0, 4000.0,
+                   release="Dune.Part.Three.2026.1080p.WEB-DL-GRP.mkv",
+                   route="llm")
+    entry = bookmarks.all_entries()["movie:tmdb:1"]
+    assert entry["release"] == "Dune.Part.Three.2026.1080p.WEB-DL-GRP.mkv"
+    assert entry["route"] == "llm"
+    assert entry["position"] == 310.0
+
+
+def test_an_older_resume_point_still_works(settings_module):
+    """A bookmark written before this carries neither, and then a press
+    behaves exactly as it did - the picker opens."""
+    from pinky import bookmarks
+
+    bookmarks.save("movie:tmdb:2", 10.0, 4000.0)
+    entry = bookmarks.all_entries()["movie:tmdb:2"]
+    assert "release" not in entry and "route" not in entry
+
+
+def _half_watched_movie():
+    return {"type": "movie", "title": "Dune: Part Three",
+            "ids": {"tmdb": 1061474, "imdb": "tt0000001"},
+            "extra": {"resume": {"release": "Dune.Part.Three.1080p-GRP.mkv",
+                                 "route": "llm", "position": 310.0}}}
+
+
+def _half_watched_episode():
+    return {"type": "episode", "title": u"אמון", "show_title": u"טייסון",
+            "season": 1, "episode": 3, "ids": {"tmdb": 7817530},
+            "extra": {"tmdb_show": 335536,
+                      "resume": {"release": "TYSON.S01E03.1080p-GRP.mkv",
+                                 "route": "native", "position": 310.0}}}
+
+
+def _window():
+    from pinky.ui import home_window
+
+    window = object.__new__(home_window.HomeWindow)
+    window.section = "movies"
+    return window
+
+
+def test_a_half_watched_film_resumes_in_the_same_release(monkeypatch):
+    from pinky.ui import home_window
+
+    played = []
+    monkeypatch.setattr(home_window.kodi, "play_media",
+                        lambda url, item=None: played.append(url))
+    assert _window()._offer_resume(_half_watched_movie()) is True
+    assert len(played) == 1
+    assert "action=movie" in played[0]
+    assert "Dune.Part.Three.1080p-GRP.mkv" in urllib.parse.unquote(played[0])
+    assert "route=llm" in played[0]
+
+
+def test_a_half_watched_episode_asks_first(monkeypatch):
+    """Two reasonable meanings, far apart: carry on, or go and look at the
+    series it belongs to."""
+    from pinky.ui import home_window
+
+    asked, played = [], []
+    monkeypatch.setattr(home_window.kodi, "select",
+                        lambda options, heading=None, **kw:
+                        (asked.append(options), 0)[1])
+    monkeypatch.setattr(home_window.kodi, "play_media",
+                        lambda url, item=None: played.append(url))
+    assert _window()._offer_resume(_half_watched_episode()) is True
+    assert len(asked) == 1 and len(asked[0]) == 2
+    assert "1x03" in asked[0][0]
+    assert "action=episode" in played[0]
+    assert "TYSON.S01E03.1080p-GRP.mkv" in urllib.parse.unquote(played[0])
+    assert "route=native" in played[0]
+
+
+def test_the_second_answer_opens_the_series_on_that_episode(monkeypatch):
+    from pinky.meta import tmdb
+    from pinky.ui import home_window, details_window
+
+    monkeypatch.setattr(home_window.kodi, "select",
+                        lambda options, heading=None, **kw: 1)
+    monkeypatch.setattr(tmdb, "show",
+                        lambda tmdb_id: {"type": "show", "title": "TYSON",
+                                         "ids": {"tmdb": tmdb_id}})
+    opened = []
+    monkeypatch.setattr(details_window, "open_details",
+                        lambda item, season=None, episode=None:
+                        opened.append((season, episode)))
+    assert _window()._offer_resume(_half_watched_episode()) is True
+    assert opened == [(1, 3)]
+
+
+def test_cancelling_the_question_does_nothing(monkeypatch):
+    from pinky.ui import home_window
+
+    monkeypatch.setattr(home_window.kodi, "select",
+                        lambda options, heading=None, **kw: -1)
+    monkeypatch.setattr(home_window.kodi, "play_media",
+                        lambda url, item=None: pytest.fail("should not play"))
+    assert _window()._offer_resume(_half_watched_episode()) is True
+
+
+def test_something_never_watched_is_not_a_resume():
+    """Everything else on the screen still opens its details page."""
+    assert _window()._offer_resume(
+        {"type": "movie", "title": "x", "ids": {"tmdb": 1}}) is False
+    assert _window()._offer_resume(
+        {"type": "movie", "title": "x", "ids": {"tmdb": 1},
+         "extra": {"resume": {"release": "", "route": ""}}}) is False
