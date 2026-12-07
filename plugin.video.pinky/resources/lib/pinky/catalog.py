@@ -1016,12 +1016,40 @@ def _continue_watching():
         from .meta import trakt
         found = trakt.continue_watching(limit=ROW_LIMIT)
         if found:
-            return found
+            return _with_remembered_release(found)
     except ImportError:
         pass
     except Exception:
         kodi.log_exception("Trakt could not say what is half-watched")
     return _continue_from_bookmarks()
+
+
+def _with_remembered_release(entries):
+    """Trakt says what is half-watched; this device remembers what it played.
+
+    Trakt knows every box and is the better answer about *what* and in what
+    order, and it has no idea which copy was playing - that is a fact about
+    this device and it is in the local bookmark file either way. Without
+    joining the two, connecting a Trakt account silently turned carrying on
+    in the same release back into a fresh search and a picker, which is the
+    behaviour the resume point exists to replace.
+    """
+    from . import bookmarks
+    from .meta import trakt_state
+
+    local = bookmarks.all_entries()
+    if not local:
+        return entries
+    for item in entries:
+        mark = local.get(trakt_state.key_for(item) or "")
+        if not mark:
+            continue
+        extra = dict(item.get("extra") or {})
+        extra["resume"] = {"release": mark.get("release") or "",
+                           "route": mark.get("route") or "",
+                           "position": mark.get("position") or 0}
+        item["extra"] = extra
+    return entries
 
 
 def _continue_from_bookmarks():

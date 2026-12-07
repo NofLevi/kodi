@@ -685,3 +685,57 @@ def test_a_bookmark_tmdb_no_longer_knows_is_dropped(monkeypatch, no_network):
     monkeypatch.setattr(catalog, "_tmdb", lambda: tmdb)
     monkeypatch.setattr(tmdb, "movie", lambda tmdb_id: None)
     assert catalog._continue_from_bookmarks() == []
+
+
+# --------------------------------------------------------------------------
+# Trakt says what is half-watched; this device remembers what it played
+# --------------------------------------------------------------------------
+
+
+def test_connecting_trakt_does_not_lose_the_release(settings_module):
+    """Trakt knows every box and has no idea which copy was playing.
+
+    Its rows carry a resume point and nothing else, so with an account
+    connected Continue Watching went back to a fresh search and a picker -
+    the behaviour the resume point exists to replace.
+    """
+    from pinky import bookmarks, catalog
+    from pinky.meta import trakt_state
+
+    key = trakt_state.state_key("movie", {"tmdb": 1061474})
+    bookmarks.save(key, 310.0, 4000.0,
+                   release="Dune.Part.Three.1080p-GRP.mkv", route="llm")
+
+    rows = catalog._with_remembered_release([
+        {"type": "movie", "title": "Dune: Part Three",
+         "ids": {"tmdb": 1061474}, "extra": {},
+         "resume": {"position": 8, "total": 100}}])
+    resume = (rows[0].get("extra") or {}).get("resume") or {}
+    assert resume["release"] == "Dune.Part.Three.1080p-GRP.mkv"
+    assert resume["route"] == "llm"
+
+
+def test_an_episode_is_joined_on_the_show_id(settings_module):
+    from pinky import bookmarks, catalog
+    from pinky.meta import trakt_state
+
+    key = trakt_state.state_key("episode", {"tmdb": 335536}, 1, 3)
+    bookmarks.save(key, 310.0, 4000.0, release="TYSON.S01E03-GRP.mkv")
+
+    rows = catalog._with_remembered_release([
+        {"type": "episode", "title": u"אמון", "season": 1, "episode": 3,
+         "ids": {"tmdb": 7817530},
+         "extra": {"show_ids": {"tmdb": 335536}, "tmdb_show": "335536"},
+         "resume": {"position": 8, "total": 100}}])
+    resume = (rows[0].get("extra") or {}).get("resume") or {}
+    assert resume["release"] == "TYSON.S01E03-GRP.mkv"
+
+
+def test_something_this_device_never_played_is_left_alone(settings_module):
+    """Trakt knows about other boxes, and this one has nothing to add."""
+    from pinky import catalog
+
+    rows = catalog._with_remembered_release([
+        {"type": "movie", "title": "Watched elsewhere",
+         "ids": {"tmdb": 99999}, "extra": {}}])
+    assert "resume" not in (rows[0].get("extra") or {})

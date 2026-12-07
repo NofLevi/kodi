@@ -50,6 +50,32 @@ def state_key(item_type, ids, season=None, episode=None):
     return base
 
 
+def key_for(item):
+    """The resume key for one item, or "" when it has no identity to use.
+
+    One reading of this, because two of them drift. `annotate` had it inline
+    and anything else that wanted to find an item's own resume point had to
+    reproduce the dispatch - which is how a Trakt-connected box came to lose
+    the release a film had been playing from: the row was built by Trakt and
+    the local file, which still remembered it, was never looked at.
+    """
+    item_type = item.get("type")
+    if item_type == "episode":
+        return state_key("episode", _show_ids(item),
+                         item.get("season"), item.get("episode"))
+    if item_type in ("movie", "show"):
+        return state_key(item_type, item.get("ids"))
+    if item_type == "vod" and (item.get("ids") or {}).get("vod"):
+        # An Israeli programme, keyed on its own address. Trakt has no
+        # opinion about it and never will, so only the local half can
+        # answer - but it is the half that matters, because without it a
+        # half-watched programme drew in Continue Watching and then started
+        # from the beginning, which is the row saying it knows where you got
+        # to and then not using it.
+        return state_key("vod", item.get("ids"))
+    return ""
+
+
 def annotate(entries):
     """Fill playcount and resume on a list of items, in place.
 
@@ -70,21 +96,8 @@ def annotate(entries):
     if not watched and not playback and not local and not finished:
         return entries
     for item in entries:
-        item_type = item.get("type")
-        if item_type == "episode":
-            key = state_key("episode", _show_ids(item),
-                            item.get("season"), item.get("episode"))
-        elif item_type in ("movie", "show"):
-            key = state_key(item_type, item.get("ids"))
-        elif item_type == "vod" and (item.get("ids") or {}).get("vod"):
-            # An Israeli programme, keyed on its own address. Trakt has no
-            # opinion about it and never will, so only the local half can
-            # answer - but it is the half that matters, because without this
-            # a half-watched programme drew in Continue Watching and then
-            # started from the beginning, which is the row saying it knows
-            # where you got to and then not using it.
-            key = state_key("vod", item.get("ids"))
-        else:
+        key = key_for(item)
+        if not key:
             continue
         if watched.get(key):
             item["playcount"] = int(watched[key])
