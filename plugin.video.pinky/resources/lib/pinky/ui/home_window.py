@@ -556,14 +556,7 @@ class HomeWindow(xbmcgui.WindowXML):
         # The Downloads shortcut labels itself into existence: the skin binds
         # the button's visibility to this property, so an empty string is how
         # it stays off the rail until there is a download to reach.
-        downloaded = False
-        try:
-            from ..offline import library
-            downloaded = bool(library.all_entries())
-        except Exception:
-            kodi.log_exception("could not look for downloads")
-        self.setProperty("pinky.rail%d.title" % (len(catalog.SECTIONS) + 1),
-                         kodi.localize(32653) if downloaded else "")
+        self._refresh_rail_shortcut()
 
     def _switch_section(self, section):
         """Swap the whole set of rows for another section's.
@@ -715,6 +708,25 @@ class HomeWindow(xbmcgui.WindowXML):
         """
         self._refresh_row("continue", _continue_signature(), "_continue_seen")
 
+    def _refresh_rail_shortcut(self):
+        """Put Downloads on the rail, or take it off, as downloads come and go.
+
+        The rail is labelled when the window is built and when a section is
+        switched, and a download finishing does neither - so the first thing
+        anybody ever downloads left the shortcut absent until Pinky was
+        closed and opened again, which is the one moment they would look for
+        it. This runs where the Downloaded row is already refreshed, so it
+        costs the read that was happening anyway.
+        """
+        downloaded = False
+        try:
+            from ..offline import library
+            downloaded = bool(library.all_entries())
+        except Exception:
+            kodi.log_exception("could not look for downloads")
+        self.setProperty("pinky.rail%d.title" % (len(catalog.SECTIONS) + 1),
+                         kodi.localize(32653) if downloaded else "")
+
     def _refresh_downloads(self):
         """Draw Downloaded again as files arrive, and when one is removed.
 
@@ -726,6 +738,7 @@ class HomeWindow(xbmcgui.WindowXML):
         """
         self._refresh_row("downloaded", _downloads_signature(),
                           "_downloads_seen")
+        self._refresh_rail_shortcut()
 
     def _refresh_row(self, row_id, signature, attr):
         """Rebuild one row, if what it holds has changed since last time."""

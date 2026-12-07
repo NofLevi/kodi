@@ -619,3 +619,57 @@ def test_a_broadcaster_that_cannot_answer_costs_nothing(monkeypatch):
                         lambda meta: (_ for _ in ()).throw(IOError("down")))
     episodes = _tmdb_episodes(11)
     assert _checkout_window()._with_broadcaster_extras(episodes, 6) == episodes
+
+
+def test_play_reaches_an_episode_only_the_broadcaster_listed():
+    """Listing it and then being unable to open it is the worse half of the
+    bug the broadcaster merge was added to fix.
+
+    Play walks the list for the first unwatched episode, and that walk asked
+    for the type by name - so it stepped straight over the one entry TMDB
+    did not supply, which is always the newest.
+    """
+    entries = [{"type": "episode", "season": 6, "episode": 11,
+                "title": "Episode 11", "playcount": 1},
+               {"type": "vod", "season": 6, "episode": 12,
+                "title": u"פרק 12", "ids": {"vod": "/p/s6/12/"},
+                "extra": {"url": "plugin://x/?action=play_vod&ref=/p/s6/12/"}}]
+    found = details_window._first_unwatched(entries)
+    assert found is not None
+    assert found["episode"] == 12
+
+
+def test_a_broadcaster_entry_is_an_episode_where_it_matters():
+    assert details_window._is_episode(
+        {"type": "vod", "episode": 12, "season": 6})
+    assert details_window._is_episode({"type": "episode", "episode": 1})
+    # A programme with no episode number is a thing to play, not an episode.
+    assert not details_window._is_episode({"type": "vod", "title": "radio"})
+    assert not details_window._is_episode({"type": "season", "season": 6})
+
+
+def test_the_download_chooser_does_not_offer_a_broadcaster_episode(monkeypatch):
+    """The downloader finds a torrent for an episode, and a broadcaster
+    stream is not one - so offering it would queue something that can never
+    be fetched."""
+    window = _checkout_window()
+    window.season = 6
+    window.entries = [{"type": "vod", "season": 6, "episode": 12,
+                       "title": u"פרק 12"}]
+    monkeypatch.setattr(type(window), "_selected_episode",
+                        lambda self: self.entries[0])
+    monkeypatch.setattr(type(window), "_episode_count", lambda self, n: 12)
+    monkeypatch.setattr(type(window), "_series_episode_count", lambda self: 113)
+    monkeypatch.setattr(type(window), "_tmdb_id", lambda self: "97177")
+    monkeypatch.setattr(type(window), "_cleanup", lambda self: None)
+    monkeypatch.setattr(type(window), "close", lambda self: None)
+
+    offered = []
+    monkeypatch.setattr(details_window.kodi, "select",
+                        lambda options, heading=None, **kw:
+                        (offered.append(options), -1)[1])
+    monkeypatch.setattr(details_window.kodi, "run_builtin", lambda *a: None)
+    window._download()
+    assert offered, "a chooser should have opened"
+    # This season and the whole series, and no "this episode".
+    assert len(offered[0]) == 2

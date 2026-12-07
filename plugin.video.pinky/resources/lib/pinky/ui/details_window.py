@@ -78,7 +78,10 @@ class DetailsWindow(xbmcgui.WindowXML):
             # already opens the picker from the same position - so the key
             # does the thing the screen was missing instead.
             episode = self._selected_episode()
-            if episode:
+            # The picker searches torrents by TMDB id, which a broadcaster
+            # entry has none of - its one copy is the broadcaster's, and
+            # Play already opens it.
+            if episode and episode.get("type") == "episode":
                 self._choose_source(episode)
             else:
                 self._describe()
@@ -417,7 +420,7 @@ class DetailsWindow(xbmcgui.WindowXML):
         if not (0 <= position < len(self.entries)):
             return None
         entry = self.entries[position]
-        return entry if entry.get("type") == "episode" else None
+        return entry if _is_episode(entry) else None
 
     def _describe(self):
         """The whole plot, and then the buttons.
@@ -594,14 +597,25 @@ class DetailsWindow(xbmcgui.WindowXML):
         # wider ones are offered beside it rather than reached by navigating.
         choices, actions = [], []
         entry = self._selected_episode()
+        # Only a TMDB episode can be queued: the downloader finds a torrent
+        # for it, and a broadcaster stream is not one.
+        if entry is not None and entry.get("type") != "episode":
+            entry = None
         if entry is not None:
             choices.append(kodi.localize(32648, int(entry.get("season") or 0),
                                          int(entry.get("episode") or 0)))
             actions.append(("episode", entry.get("season"),
                             entry.get("episode")))
 
-        season = entry if entry is not None else self._selected_season()
-        number = (season or {}).get("season")
+        # **The season comes from the list that is open**, not from the entry
+        # under the cursor. Taking it from the entry meant a cursor on
+        # anything that is not a TMDB episode - a broadcaster entry, say -
+        # lost "this season" as well, and the chooser quietly collapsed to
+        # the one remaining option and acted on it without asking.
+        if self.season is not None:
+            number = self.season
+        else:
+            number = (self._selected_season() or {}).get("season")
         count = self._episode_count(number)
         if number:
             choices.append(kodi.localize(32649, count))
@@ -708,10 +722,25 @@ class DetailsWindow(xbmcgui.WindowXML):
         self.entries = []
 
 
+def _is_episode(entry):
+    """An episode of this season, whoever listed it.
+
+    One a broadcaster supplied is typed `vod` because that is how it plays,
+    and it is still an episode with a number on it. Everything that asked
+    for the type by name therefore walked straight past it: Play could not
+    reach the newest episode of an Israeli programme, the plot panel showed
+    the series description over it, and the Play button would not name it.
+    Listing it and then being unable to open it is the worse half of the bug
+    it was added to fix.
+    """
+    kind = entry.get("type")
+    return kind == "episode" or (kind == "vod" and bool(entry.get("episode")))
+
+
 def _first_unwatched(entries):
     """The first episode in this list nobody has watched yet."""
     for entry in entries or []:
-        if entry.get("type") == "episode" and not entry.get("playcount"):
+        if _is_episode(entry) and not entry.get("playcount"):
             return entry
     return None
 
