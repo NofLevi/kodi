@@ -2256,3 +2256,86 @@ def test_something_never_watched_is_not_a_resume():
     assert _window()._offer_resume(
         {"type": "movie", "title": "x", "ids": {"tmdb": 1},
          "extra": {"resume": {"release": "", "route": ""}}}) is False
+
+
+def test_an_episode_with_no_stored_release_is_still_asked_about(monkeypatch):
+    """The question must not depend on knowing the release.
+
+    A bookmark written before the release began travelling with it has none,
+    and neither does one for a programme that played from a broadcaster - so
+    on those series pressing Continue Watching silently went back to doing
+    the old thing instead of asking.
+    """
+    from pinky.ui import home_window
+
+    asked, played = [], []
+    monkeypatch.setattr(home_window.kodi, "select",
+                        lambda options, heading=None, **kw:
+                        (asked.append(options), 0)[1])
+    monkeypatch.setattr(home_window.kodi, "play_media",
+                        lambda url, item=None: played.append(url))
+
+    item = _half_watched_episode()
+    item["extra"]["resume"] = {"release": "", "route": "", "position": 310.0}
+    assert _window()._offer_resume(item) is True
+    assert len(asked) == 1
+    assert "action=episode" in played[0]
+
+
+def test_a_film_with_no_stored_release_still_resumes(monkeypatch):
+    from pinky.ui import home_window
+
+    played = []
+    monkeypatch.setattr(home_window.kodi, "play_media",
+                        lambda url, item=None: played.append(url))
+    item = _half_watched_movie()
+    item["extra"]["resume"] = {"release": "", "route": "", "position": 310.0}
+    assert _window()._offer_resume(item) is True
+    assert "action=movie" in played[0]
+
+
+# --------------------------------------------------------------------------
+# the hero following the cursor rather than racing it
+# --------------------------------------------------------------------------
+
+
+def test_the_hero_describes_the_row_it_is_sent_to(monkeypatch):
+    """setFocusId is queued and getFocusId answers now.
+
+    Moving between rows set focus and then asked Kodi which control was
+    focused, which still said the row being left - so the hero showed a title
+    from the row above or below the one the cursor had landed on, and only
+    sometimes, depending on whether Kodi had got round to it yet.
+    """
+    from pinky.ui import home_window
+
+    window = object.__new__(home_window.HomeWindow)
+    window.section = "movies"
+    window.data = {0: [{"type": "movie", "title": "Row zero film"}],
+                   1: [{"type": "movie", "title": "Row one film"}]}
+    shown = []
+    monkeypatch.setattr(type(window), "_show_hero",
+                        lambda self, item: shown.append(item["title"]))
+    # Kodi still reports the row being left, which is the whole bug.
+    monkeypatch.setattr(type(window), "_focused_row", lambda self: 0)
+
+    window._update_hero(1)
+    assert shown == ["Row one film"]
+
+
+def test_without_a_row_it_still_asks_kodi(monkeypatch):
+    """Moving along a row has no target index to pass, and there Kodi has
+    already moved the selection."""
+    from pinky.ui import home_window
+
+    window = object.__new__(home_window.HomeWindow)
+    window.section = "movies"
+    window.data = {0: [{"type": "movie", "title": "Row zero film"}]}
+    shown = []
+    monkeypatch.setattr(type(window), "_show_hero",
+                        lambda self, item: shown.append(item["title"]))
+    monkeypatch.setattr(type(window), "_focused_item",
+                        lambda self: window.data[0][0])
+
+    window._update_hero()
+    assert shown == ["Row zero film"]

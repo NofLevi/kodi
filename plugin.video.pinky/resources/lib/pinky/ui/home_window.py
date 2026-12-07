@@ -233,6 +233,7 @@ class HomeWindow(xbmcgui.WindowXML):
             if self.data.get(index):
                 self.setFocusId(LIST_BASE + index)
                 self._start_of_row(LIST_BASE + index)
+                self._update_hero(index)
                 return True
         # Nothing filled: every row is hidden, so row zero is not there to
         # focus either and the screen would be black with no way off it but
@@ -399,7 +400,9 @@ class HomeWindow(xbmcgui.WindowXML):
         # done before the fill would be undone by it, and the hero read
         # before the move would describe the item the cursor just left.
         self._start_of_row(LIST_BASE + later[0])
-        self._update_hero()
+        # The row this is moving to, not whichever one Kodi still thinks is
+        # focused: setFocusId above has not necessarily taken effect yet.
+        self._update_hero(later[0])
         return True
 
     def _start_of_row(self, control_id):
@@ -445,9 +448,18 @@ class HomeWindow(xbmcgui.WindowXML):
         where you stopped, or go and look at the series it belongs to. The
         second lands on that same episode rather than at the top of the list,
         so the answer to "which one was I on" is on the screen.
+
+        **The question does not depend on knowing the release.** It did at
+        first, and that was wrong twice over: a bookmark written before the
+        release began travelling with it has none, and neither does one for a
+        programme that played from a broadcaster rather than from a torrent -
+        so on those series pressing Continue Watching silently went back to
+        doing the old thing instead of asking. Carrying on without a release
+        still carries on at the right place; it only means the picker opens
+        to choose a copy, which is what used to happen every time.
         """
         resume = (item.get("extra") or {}).get("resume") or {}
-        if not resume.get("release"):
+        if not resume.get("position") and not resume.get("release"):
             return False
         kind = item.get("type")
         if kind == "movie":
@@ -979,10 +991,29 @@ class HomeWindow(xbmcgui.WindowXML):
         self.setProperty("pinky.hero.fanart", art.get("fanart") or "")
         self.setProperty("pinky.hero.meta", _hero_meta(item))
 
-    def _update_hero(self):
-        item = self._focused_item()
+    def _update_hero(self, index=None):
+        """Describe what the cursor is on, or what it is being sent to.
+
+        **setFocusId is queued, and getFocusId answers now.** Moving between
+        rows sets focus and then asked Kodi which control was focused, which
+        still said the row being left - so the hero described a title from
+        the row above or below the one the cursor had landed on. Intermittent
+        by nature: it depended on whether Kodi had got round to the focus
+        change before the next line of Python ran, which is why it showed the
+        wrong name only sometimes.
+
+        A caller that knows where it is sending the cursor passes the row,
+        and then nothing is asked of Kodi at all.
+        """
+        item = (self._focused_item() if index is None
+                else self._item_in_row(index))
         if item:
             self._show_hero(item)
+
+    def _item_in_row(self, index, position=0):
+        """One item from a row, without asking Kodi anything."""
+        entries = self.data.get(index) or []
+        return entries[position] if 0 <= position < len(entries) else None
 
     def _open_selected(self, index):
         entries = self.data.get(index)
