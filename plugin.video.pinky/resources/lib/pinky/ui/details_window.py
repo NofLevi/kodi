@@ -311,9 +311,79 @@ class DetailsWindow(xbmcgui.WindowXML):
         episodes = tmdb.episodes(self._tmdb_id(), season_number) or []
         if not settings.get_bool("ui.show_unaired"):
             episodes = [e for e in episodes if _has_aired(e)]
+        episodes = self._with_broadcaster_extras(episodes, season_number)
         self.season = season_number
         self._fill(trakt_state.annotate(episodes),
                    kodi.localize(32392, season_number))
+
+    def _with_broadcaster_extras(self, episodes, season_number):
+        """Episodes the broadcaster has aired that TMDB has not catalogued.
+
+        **For Israeli television TMDB lags the broadcaster, sometimes by
+        weeks.** On 7 December 2026 Kan's own page for קופה ראשית's sixth
+        season held twelve episodes - "פרק 12 - הדייט של אמנון" among them -
+        and TMDB knew eleven. Every screen that lists episodes is built from
+        TMDB, so the newest episode of the programme could not be found at
+        all: not in the season list, not by Play, not by the next-episode
+        card. The broadcaster is the authority on what it has broadcast, and
+        here it is simply asked.
+
+        They are added as VOD entries, which is what they are. They play from
+        the broadcaster's own page and need no TMDB entry - and they could
+        not play any other way, because `play.play` stops when TMDB hands it
+        an episode with no title.
+
+        Costs two page fetches on opening a season, and only for a programme
+        whose own language is Hebrew *and* which is in the VOD catalogue, so
+        nothing else on the screen pays for it.
+        """
+        if (self.item.get("original_language") or "") != "he":
+            return episodes
+        try:
+            from .. import play
+            from ..vod import extractors
+
+            known = set(int(e.get("episode") or 0) for e in episodes)
+            for broadcaster in play._vod_alternatives(self.item):
+                module = broadcaster.get("module")
+                if not module:
+                    continue
+                mode = broadcaster.get("mode") or ""
+                listed = extractors.episodes(module, broadcaster["ref"], mode)
+                listed = play._only_this_season(module, mode,
+                                                broadcaster["ref"], listed,
+                                                season_number) or []
+                extra_entries = []
+                for entry in listed:
+                    number = int(entry.get("episode") or 0)
+                    ref = ((entry.get("extra") or {}).get("ref")
+                           or (entry.get("ids") or {}).get("vod") or "")
+                    if not number or number in known or not ref:
+                        continue
+                    known.add(number)
+                    extra_entries.append(meta_items.new_item(
+                        "vod",
+                        ids={"vod": ref},
+                        title=entry.get("title") or "",
+                        plot=entry.get("plot") or "",
+                        season=season_number,
+                        episode=number,
+                        art=dict(entry.get("art") or {}),
+                        extra={"url": router.url_for("play_vod",
+                                                     module=module, ref=ref,
+                                                     mode=mode),
+                               "module": module, "ref": ref, "mode": mode},
+                    ))
+                if extra_entries:
+                    kodi.log("%s has %d episode(s) of season %d that TMDB "
+                             "does not list yet"
+                             % (module, len(extra_entries), season_number))
+                    episodes = list(episodes) + extra_entries
+                    break
+        except Exception:
+            kodi.log_exception("could not ask the broadcaster for the rest "
+                               "of season %d" % season_number)
+        return episodes
 
     def _open_selected(self):
         try:

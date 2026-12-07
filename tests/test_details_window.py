@@ -517,3 +517,105 @@ def test_on_a_film_the_menu_key_opens_the_description(window, monkeypatch):
 
     assert not calls, "a film has no episode to pick a source for"
     assert xbmcgui.Dialog.TEXTVIEWED, "the plot should be shown in full"
+
+
+# --------------------------------------------------------------------------
+# what the broadcaster has aired and TMDB has not catalogued
+# --------------------------------------------------------------------------
+
+
+def _checkout_window(**extra):
+    window = object.__new__(details_window.DetailsWindow)
+    window.item = {"type": "show", "title": "Checkout",
+                   "original_title": u"קופה ראשית",
+                   "original_language": "he", "ids": {"tmdb": 97177}}
+    window.item.update(extra)
+    window.entries = []
+    window.season = None
+    window._named_lookup = True
+    return window
+
+
+def _tmdb_episodes(count):
+    return [{"type": "episode", "title": "Episode %d" % n, "season": 6,
+             "episode": n, "ids": {"tmdb": 1000 + n}}
+            for n in range(1, count + 1)]
+
+
+def _kan_entries(numbers):
+    return [{"type": "vod", "title": u"פרק %d" % n, "season": 6, "episode": n,
+             "ids": {"vod": "/p-12832/s6/%d/" % n},
+             "extra": {"ref": "/p-12832/s6/%d/" % n}}
+            for n in numbers]
+
+
+@pytest.fixture
+def kan_season(monkeypatch):
+    from pinky import play
+    from pinky.vod import extractors
+
+    monkeypatch.setattr(play, "_vod_alternatives", lambda meta: [
+        {"title": u"קופה ראשית", "studio": u"כאן", "module": "kan",
+         "ref": "https://kan.org.il/content/kan/kan-11/p-12832/", "mode": "",
+         "url": "plugin://x/?action=vod_show"}])
+    monkeypatch.setattr(extractors, "episodes",
+                        lambda module, ref, mode="": _kan_entries(range(1, 13)))
+    monkeypatch.setattr(play, "_only_this_season",
+                        lambda module, mode, ref, entries, season, episode=0:
+                        entries)
+
+
+def test_the_newest_episode_comes_from_the_broadcaster(kan_season):
+    """TMDB lags the broadcaster, sometimes by weeks.
+
+    Kan had twelve episodes of קופה ראשית's sixth season on its own page and
+    TMDB knew eleven, so the newest episode of the programme could not be
+    found at all from screens built out of TMDB.
+    """
+    merged = _checkout_window()._with_broadcaster_extras(_tmdb_episodes(11), 6)
+    assert len(merged) == 12
+    newest = merged[-1]
+    assert newest["episode"] == 12
+    assert newest["type"] == "vod"
+    assert newest["title"] == u"פרק 12"
+
+
+def test_it_plays_from_the_broadcaster_rather_than_through_tmdb(kan_season):
+    """It could not play any other way: play.play stops when TMDB hands it
+    an episode with no title."""
+    from pinky.ui import listing
+
+    merged = _checkout_window()._with_broadcaster_extras(_tmdb_episodes(11), 6)
+    url, is_folder = listing.target_url(merged[-1])
+    assert "action=play_vod" in url and "module=kan" in url
+    assert not is_folder
+
+
+def test_an_episode_tmdb_already_lists_is_not_added_twice(kan_season):
+    merged = _checkout_window()._with_broadcaster_extras(_tmdb_episodes(12), 6)
+    assert len(merged) == 12
+    assert all(entry["type"] == "episode" for entry in merged)
+
+
+def test_a_show_that_is_not_israeli_asks_nobody(monkeypatch):
+    """Nothing else on the screen pays for this."""
+    from pinky import play
+
+    def refuse(meta):
+        raise AssertionError("the catalogue should not be searched")
+
+    monkeypatch.setattr(play, "_vod_alternatives", refuse)
+    window = _checkout_window(original_language="en")
+    assert window._with_broadcaster_extras(_tmdb_episodes(11), 6) \
+        == _tmdb_episodes(11)
+
+
+def test_a_broadcaster_that_cannot_answer_costs_nothing(monkeypatch):
+    """A page that will not load must leave the season exactly as TMDB gave
+    it, not empty it."""
+    from pinky import play
+
+    monkeypatch.setattr(play, "_vod_alternatives",
+                        lambda meta: (_ for _ in ()).throw(IOError("down")))
+    episodes = _tmdb_episodes(11)
+    assert _checkout_window()._with_broadcaster_extras(episodes, 6) == episodes
