@@ -459,9 +459,15 @@ def _release_downloadable():
     if not re.match(r"^\d+\.\d+", published):
         raise AssertionError("published version %r is not a version" % published)
 
-    base = updater.index_url().rsplit("/", 1)[0]
-    zip_url = "%s/zips/%s/%s-%s.zip" % (base, updater.ADDON_ID,
-                                        updater.ADDON_ID, published)
+    # **Through the add-on's own derivation, not a second guess at it.**
+    # This built `<base>/zips/<id>/<id>-<ver>.zip`, which is the layout of
+    # the Pages site - and the index it was asking about is the one on
+    # GitHub Releases, where every asset is a flat name under one path. So
+    # the check asked for a URL the add-on would never build, got a 404, and
+    # reported a blocking failure against a release that downloads perfectly
+    # well. `zip_url_for` exists for exactly this and knows both layouts;
+    # a check that reimplements what it is checking is testing the copy.
+    zip_url = updater.zip_url_for(updater.index_url(), published)
     head = http.get(zip_url, timeout=(5, 20))
     if head is None or head.status_code != 200:
         raise AssertionError("%s answered %s"
